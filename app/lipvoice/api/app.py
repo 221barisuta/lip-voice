@@ -65,7 +65,8 @@ def create_app(engine: Engine, store: Store, collect: CollectSession, holder: Se
     # 画面から変えてよい設定。カメラ（camera_*）・時刻・制限値は、設定ファイルからだけ変えられる
     EDITABLE = {"threshold", "still_sec", "max_sec", "session_minutes", "min_detected_ratio", "negative_kinds",
                 "date_override", "auto_save", "idle_fps", "face_detection_confidence", "face_presence_confidence",
-                "tracking_confidence", "active_threshold", "auto_train", "train_sources",
+                "tracking_confidence", "active_threshold", "auto_train", "train_sources", "auto_start_enabled", "auto_start_cooldown_sec",
+                "auto_start_idle_minutes", "auto_start_max_clips",
                 "auto_activate_min_top3"}
 
     @app.put("/api/settings")
@@ -146,12 +147,13 @@ def create_app(engine: Engine, store: Store, collect: CollectSession, holder: Se
 
     from ..audio_out import AudioOut
     from ..storage.voices import VoiceStore
-    from . import data_routes, phrase_routes, voice_routes
+    from . import auto_routes, data_routes, phrase_routes, voice_routes
     voices = VoiceStore(store)
     audio = audio if audio is not None else AudioOut()
     data_routes.register(app, engine, store, collect, holder)
     phrase_routes.register(app, store, collect, models_root, voices)
     voice_routes.register(app, voices, audio, holder)
+    auto_routes.register(app, engine, collect, holder, speak)
 
     if speak is not None and models_root is not None:
         from . import ml_routes
@@ -168,7 +170,8 @@ def create_app(engine: Engine, store: Store, collect: CollectSession, holder: Se
                                     "face_found": live.face_found, "fps": live.fps, "proc_ms": live.proc_ms,
                                     "opening": live.opening, "live_range": live.live_range,
                                     "tilt_deg": live.tilt_deg, "roll_deg": live.roll_deg,
-                                    "remaining_sec": live.remaining_sec},
+                                    "remaining_sec": live.remaining_sec,
+                                    "auto_armed": live.auto_armed, "auto_message": live.auto_message, "auto_saved": live.auto_saved},
                            "collect": collect.snapshot()}
                 if speak is not None:
                     payload["speak"] = speak.snapshot()

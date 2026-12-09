@@ -5,6 +5,7 @@ import time
 import uuid
 from dataclasses import dataclass
 
+from .recording.autostart import MIN_MOTION_SEC, motion_seconds
 from .recording.clip import RecordedClip
 from .recording.encoder import encode_webm
 from .settings import Settings
@@ -59,6 +60,7 @@ class CollectSession:
         self._queue = PhraseQueue(self._phrases)
         self._focus: str | None = None          # 指定したフレーズを続けて録る（主要フレーズを重点的に集める）
         self._phrases_dirty = False             # 録画中・確認中に編集された（次に待機へ戻った時に読み込み直す）
+        self._auto_rec = False                  # いまの録画は、自動開始（口の動き）で始まったもの
         self._started_at: float | None = None
         self.session_id = uuid.uuid4().hex
         self._phrase = self._next_phrase()
@@ -101,10 +103,11 @@ class CollectSession:
                 self.negative_label = negative_label if negative_label in kinds else kinds[0]
             self.mode = mode
 
-    def begin(self) -> dict:
+    def begin(self, auto: bool = False) -> dict:
         with self._lock:
             if self.phase != "idle":
                 raise StateError("いまは録画を始められません")
+            self._auto_rec = auto
             self._started_at = self._started_at if self._started_at is not None else self._clock()
             self.target = ({"kind": "phrase", "phrase": self._phrase} if self.mode == "phrase"
                            else {"kind": "negative", "label": self.negative_label})
@@ -115,13 +118,33 @@ class CollectSession:
         with self._lock:
             if self.phase == "recording":
                 self.phase = "idle"
+            self._auto_rec = False
 
-    def finish(self, clip: RecordedClip) -> None:
+    def finish(self, clip: RecordedClip) -> str | None:
+        """録画が終わった。自動開始の録画は、確認なしで「未確認」として保存するか、保存できなければ捨てて、結果（saved / discarded）を返す。"""
+        if self._auto_rec:
+            s = self._settings()
+            with self._lock:
+                good = (unsavable_reason(clip, s) is None and clip.stop_reason == "still"
+                        and motion_seconds(clip.t_ms, clip.opening, s.threshold) >= MIN_MOTION_SEC)
+                if not good:                                  # 短い動き・最大時間まで続いた・検出率が低い、などは、誤検知として捨てる
+                    self._auto_rec = False
+                    self.pending, self.phase = None, "idle"
+                    return "discarded"
+                self.pending, self.phase = Pending(clip, clip.to_npz(), encode_webm(clip.crops, clip.t_ms)), "review"
+                try:
+                    self._save_locked()
+                except Exception:
+                    self._auto_rec = False
+                    self.pending, self.phase = None, "idle"
+                    return "discarded"
+                return "saved"
         pending = Pending(clip, clip.to_npz(), encode_webm(clip.crops, clip.t_ms))
         with self._lock:
             self.pending, self.phase = pending, "review"
             if self._settings().auto_save and unsavable_reason(clip, self._settings()) is None:
                 self._save_locked()                 # 試験用: 保存できる録画は確認なしで保存して次へ
+        return None
 
     def discard(self) -> None:
         with self._lock:
@@ -147,7 +170,9 @@ class CollectSession:
             phrase_id=t["phrase"]["id"] if t.get("kind") == "phrase" else None,
             negative_label=t.get("label") if t.get("kind") == "negative" else None,
             duration_ms=clip.duration_ms, frame_count=clip.frame_count, fps_measured=clip.fps_measured,
-            detected_ratio=clip.detected_ratio, stop_reason=clip.stop_reason, width=clip.width, height=clip.height)
+            detected_ratio=clip.detected_ratio, stop_reason=clip.stop_reason, width=clip.width, height=clip.height,
+            pending_review=self._auto_rec)      # 自動開始のものは「未確認」（確認されるまで学習に使わない）
+        self._auto_rec = False
         clip_id = self._store.save_clip(rec, self.pending.npz, self.pending.webm)
         self._stats = self._store.stats()
         self.last_saved = {"label": (t.get("phrase") or {}).get("text") or t.get("label"),

@@ -13,6 +13,10 @@ export interface LiveInfo {
   tilt_deg: number | null;
   roll_deg: number | null;
   remaining_sec: number | null;
+  /** 自動開始（口の動きで録画が始まる）が作動中か、止まった理由、作動してから自動で保存した本数 */
+  auto_armed: boolean;
+  auto_message: string;
+  auto_saved: number;
 }
 
 export interface Stats {
@@ -107,6 +111,10 @@ export interface SettingsPayload {
     auto_train: "off" | "nightly" | "after_session" | "on_start";
     train_sources: "collect" | "collect_use_top1" | "collect_use_all";
     auto_activate_min_top3: number;
+    auto_start_enabled: boolean;
+    auto_start_cooldown_sec: number;
+    auto_start_idle_minutes: number;
+    auto_start_max_clips: number;
   };
   limits: Record<string, [number, number]>;
 }
