@@ -34,3 +34,25 @@ __pycache__/
 Thumbs.db
 .vscode/
 .idea/
+
+
+node_modules/
+
+# firebase emulator logs
+*-debug.log
+
+# ローカルアプリ（app/）
+app/.venv/
+app/lipvoice/static/
+LipVoice/
+*.npz
+*.db
+*.db-wal
+*.db-shm
+*.json.gz
+
+# Windows 導入パッケージの作業フォルダ
+release/
+release-cache/
+app/build/
+*.egg-info/
