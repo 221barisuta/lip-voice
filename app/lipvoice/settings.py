@@ -18,6 +18,7 @@ LIMITS: dict[str, tuple[float, float]] = {
     "face_presence_confidence": (0.1, 0.9),
     "tracking_confidence": (0.1, 0.9),
     "day_start_hour": (0.0, 6.0),           # この時刻までは前日の撮影日として扱う（夜更かしの収集を前日にまとめる）
+    "max_voice_mb": (0.1, 50.0),            # 声のファイル（WAV）1 つの大きさの上限
     "auto_activate_min_top3": (0.0, 1.0),   # 自動学習の新しいモデルを、自動で使い始める最低の上位 3 正解率
 }
 AUTO_TRAIN_MODES = ("off", "nightly", "after_session", "on_start")
@@ -59,6 +60,7 @@ class Settings:
     train_sources: str = "collect"       # collect | collect_use_top1（実使用のうち 1 位が合っていたもの）| collect_use_all
     auto_activate_min_top3: float = 0.7
     day_start_hour: float = 0.0
+    max_voice_mb: float = 5.0
     # 制限（0 は無制限）。既定は緩く、必要になったら絞る
     max_phrases: int = 1000
     max_phrase_chars: int = 200

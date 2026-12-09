@@ -57,6 +57,13 @@ class Store:
         if not self.db.execute("SELECT 1 FROM phrases LIMIT 1").fetchone():
             self.replace_phrases(INITIAL_PHRASES, _initial=True)
 
+    def settings(self) -> Settings:
+        return self._settings()
+
+    @property
+    def lock(self):
+        return self._lock
+
     # ---- 日付 ----
     def today(self) -> str:
         """撮影日。試験用に date_override が設定されていれば、それを使う（実際の収集では空）。"""

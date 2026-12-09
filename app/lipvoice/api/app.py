@@ -32,7 +32,7 @@ class PreviewBody(BaseModel):
 
 def create_app(engine: Engine, store: Store, collect: CollectSession, holder: SettingsHolder, *,
                port: int, token: str, static_dir: Path | None = None, dev_origins: list[str] | None = None,
-               extra_hosts: list[str] | None = None, speak=None, models_root: Path | None = None, trainer=None) -> FastAPI:
+               extra_hosts: list[str] | None = None, speak=None, models_root: Path | None = None, trainer=None, audio=None) -> FastAPI:
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
 
     @app.exception_handler(StateError)
@@ -79,6 +79,7 @@ def create_app(engine: Engine, store: Store, collect: CollectSession, holder: Se
     @app.put("/api/phrases")
     def put_phrases(body: PhrasesBody):
         out = store.replace_phrases(body.phrases)
+        voices.prune()                                  # 消されたフレーズの声（本人のデータ）も消す
         collect.phrases_changed()
         return {"phrases": out}
 
@@ -143,13 +144,18 @@ def create_app(engine: Engine, store: Store, collect: CollectSession, holder: Se
         engine.set_full_preview(body.full)
         return {"full": body.full}
 
-    from . import data_routes, phrase_routes
+    from ..audio_out import AudioOut
+    from ..storage.voices import VoiceStore
+    from . import data_routes, phrase_routes, voice_routes
+    voices = VoiceStore(store)
+    audio = audio if audio is not None else AudioOut()
     data_routes.register(app, engine, store, collect, holder)
-    phrase_routes.register(app, store, collect, models_root)
+    phrase_routes.register(app, store, collect, models_root, voices)
+    voice_routes.register(app, voices, audio, holder)
 
     if speak is not None and models_root is not None:
         from . import ml_routes
-        ml_routes.register(app, engine, store, speak, models_root, trainer)
+        ml_routes.register(app, engine, store, speak, models_root, trainer, voices, audio)
 
     # ---- 画面への配信（Server-Sent Events）----
     @app.get("/api/events")

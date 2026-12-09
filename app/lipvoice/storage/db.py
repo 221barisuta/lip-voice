@@ -26,6 +26,8 @@ CREATE TABLE IF NOT EXISTS predictions(
   chosen TEXT, outcome TEXT NOT NULL,   -- outcome: phrase（選ばれた）| negative（フレーズではない動き）| skipped
   correct_top1 INTEGER, correct_top3 INTEGER, latency_ms REAL);
 CREATE INDEX IF NOT EXISTS idx_pred_date ON predictions(date);
+CREATE TABLE IF NOT EXISTS voices(      -- フレーズごとの声（voices/<phrase_id>.wav）。登録した時の言葉を覚えておく（言葉が変わったら警告）
+  phrase_id TEXT PRIMARY KEY, text TEXT NOT NULL, size INTEGER NOT NULL, duration_ms INTEGER NOT NULL, created_at TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY, value TEXT NOT NULL);   -- 単調増加の採番など（削除しても戻さない）
 """
 

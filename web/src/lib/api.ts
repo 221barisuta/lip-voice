@@ -46,7 +46,12 @@ export const api = {
   undo: () => post("/api/collect/undo"),
   speakStart: () => post("/api/speak/start"),
   speakChoose: (phrase_id: string | null, negative = false) =>
-    post<{ choice: { text: string | null } }>("/api/speak/choose", { phrase_id, negative }),
+    post<{ choice: { text: string | null }; voice_played: boolean }>("/api/speak/choose", { phrase_id, negative }),
+  /** 声（WAV）を、そのまま送る（アプリ本体が保存して、鳴らす） */
+  putVoice: (phrase_id: string, file: Blob) =>
+    json(`/api/voices/${phrase_id}`, { method: "PUT", body: file, headers: { "Content-Type": "audio/wav" } }),
+  deleteVoice: (phrase_id: string) => json(`/api/voices/${phrase_id}`, { method: "DELETE" }),
+  playVoice: (phrase_id: string) => post<{ played: boolean }>(`/api/voices/${phrase_id}/play`),
   speakSkip: () => post("/api/speak/skip"),
   report: () => json<ReportPayload>("/api/report"),
   autoTrainRun: () => post("/api/auto_train/run"),

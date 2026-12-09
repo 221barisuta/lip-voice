@@ -3,7 +3,7 @@
 ~/LipVoice/                     LIPVOICE_HOME で変更できる
   assets/face_landmarker.task   MediaPipe のモデル（初回だけ取得。以後はオフラインで動く）
   <profile>/                    既定は default。開発者のテストデータと本人のデータを混ぜない
-    config.json  lipvoice.db  clips/  tmp/  orphans/  models/  logs/
+    config.json  lipvoice.db  clips/  tmp/  orphans/  models/  logs/  voices/（フレーズごとの声。<phrase_id>.wav）
 """
 import os
 from dataclasses import dataclass
@@ -56,10 +56,14 @@ class Paths:
         return self.root / "models"
 
     @property
+    def voices(self) -> Path:
+        return self.root / "voices"
+
+    @property
     def logs(self) -> Path:
         return self.root / "logs"
 
     def ensure(self) -> "Paths":
-        for p in (self.assets, self.root, self.clips, self.tmp, self.orphans, self.models, self.logs):
+        for p in (self.assets, self.root, self.clips, self.tmp, self.orphans, self.models, self.logs, self.voices):
             p.mkdir(parents=True, exist_ok=True)
         return self

@@ -20,7 +20,7 @@ class ActivateBody(BaseModel):
     version: str
 
 
-def register(app: FastAPI, engine, store: Store, speak: SpeakSession, models_root: Path, trainer=None) -> None:
+def register(app: FastAPI, engine, store: Store, speak: SpeakSession, models_root: Path, trainer=None, voices=None, audio=None) -> None:
     @app.get("/api/speak/state")
     def speak_state():
         return speak.snapshot()
@@ -32,7 +32,12 @@ def register(app: FastAPI, engine, store: Store, speak: SpeakSession, models_roo
 
     @app.post("/api/speak/choose")
     def speak_choose(body: ChooseBody):
-        return {"choice": speak.choose(body.phrase_id, body.negative), **speak.snapshot()}
+        choice = speak.choose(body.phrase_id, body.negative)
+        played = False
+        if choice.get("phrase_id") and voices is not None and audio is not None:
+            path = voices.path_for(choice["phrase_id"])
+            played = bool(path) and audio.play(path)       # 声があれば、アプリが鳴らす。鳴らせなければ、画面が標準の読み上げにする
+        return {"choice": choice, "voice_played": played, **speak.snapshot()}
 
     @app.post("/api/speak/skip")
     def speak_skip():

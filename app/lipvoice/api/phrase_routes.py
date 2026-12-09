@@ -29,7 +29,7 @@ def _model_classes(models_root: Path | None) -> set[str]:
         return set()
 
 
-def register(app: FastAPI, store: Store, collect: CollectSession, models_root: Path | None) -> None:
+def register(app: FastAPI, store: Store, collect: CollectSession, models_root: Path | None, voices=None) -> None:
     @app.post("/api/phrases")
     def add_phrase(body: AddBody):
         added = store.add_phrase(body.text)
@@ -39,8 +39,9 @@ def register(app: FastAPI, store: Store, collect: CollectSession, models_root: P
     @app.get("/api/phrases/info")
     def phrase_info():
         stats, in_model = store.phrase_stats(), _model_classes(models_root)
+        vinfo = voices.info() if voices is not None else {}
         return {"phrases": [{**p, "clips": stats.get(p["id"], {}).get("clips", 0), "days": stats.get(p["id"], {}).get("days", 0),
-                             "in_model": p["id"] in in_model} for p in store.phrases()]}
+                             "in_model": p["id"] in in_model, "voice": vinfo.get(p["id"])} for p in store.phrases()]}
 
     @app.post("/api/collect/focus")
     def collect_focus(body: FocusBody):

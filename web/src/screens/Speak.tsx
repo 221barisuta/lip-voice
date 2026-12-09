@@ -20,7 +20,7 @@ export function Speak() {
     setError("");
     api.speakChoose(id, negative).then((r) => {
       setShowAll(false);
-      if (r.choice.text) { speakText(r.choice.text); setSpoken(r.choice.text); }   // 選んだら読み上げ、すぐ待機画面に戻る
+      if (r.choice.text) { if (!r.voice_played) speakText(r.choice.text); setSpoken(r.choice.text); }   // 声（WAV）があれば、アプリが鳴らす   // 選んだら読み上げ、すぐ待機画面に戻る
     }).catch(fail);
   };
   const cands = sp?.result?.candidates ?? [];
