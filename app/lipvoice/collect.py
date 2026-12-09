@@ -181,6 +181,10 @@ class CollectSession:
             self.last_saved = None
             return self._stats
 
+    def refresh_stats(self) -> None:
+        with self._lock:
+            self._stats = self._store.stats()
+
     def forget(self, clip_id: str) -> None:
         """データ確認画面でクリップが消された時に、「直前の保存を取り消す」の対象や統計から外す。"""
         with self._lock:

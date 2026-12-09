@@ -39,6 +39,7 @@ class ClipRecord:
     stop_reason: str = ""
     width: int = 0
     height: int = 0
+    pending_review: bool = False    # 自動で保存したもの。確認されるまで、学習・評価に使わない
 
 
 def _fsync_write(path: Path, data: bytes) -> None:
@@ -185,6 +186,9 @@ class Store:
                          datetime.now(timezone.utc).isoformat(timespec="seconds"), rec.duration_ms, rec.frame_count,
                          rec.fps_measured, rec.detected_ratio, rec.stop_reason, rec.width, rec.height,
                          (rel_dir / f_n.name).as_posix(), (rel_dir / f_v.name).as_posix()))
+                    if rec.pending_review:
+                        self.db.execute("INSERT INTO clip_review(clip_id, state, created_at) VALUES (?, 'pending', ?)",
+                                        (clip_id, datetime.now(timezone.utc).isoformat(timespec="seconds")))
                     self.db.execute("COMMIT")
                 except BaseException:
                     self.db.execute("ROLLBACK")
@@ -206,6 +210,7 @@ class Store:
             self.db.execute("BEGIN IMMEDIATE")
             try:
                 self.db.execute("DELETE FROM clips WHERE id=?", (clip_id,))
+                self.db.execute("DELETE FROM clip_review WHERE clip_id=?", (clip_id,))
                 self.db.execute("COMMIT")
             except BaseException:
                 self.db.execute("ROLLBACK")
@@ -224,7 +229,36 @@ class Store:
         neg = {r["negative_label"]: r["n"] for r in self.db.execute(
             "SELECT negative_label, COUNT(*) n FROM clips WHERE kind='negative' GROUP BY negative_label")}
         total = self.db.execute("SELECT COUNT(*) FROM clips").fetchone()[0]
-        return {"today": self.count_on(today), "total": total, "per_phrase": per, "negatives": neg}
+        return {"today": self.count_on(today), "total": total, "per_phrase": per, "negatives": neg,
+                "pending_review": self.pending_count()}
+
+    # ---- 確認待ち（未確認）----
+    def pending_ids(self) -> set[str]:
+        return {r[0] for r in self.db.execute("SELECT clip_id FROM clip_review WHERE state='pending'")}
+
+    def pending_count(self) -> int:
+        return self.db.execute("SELECT COUNT(*) FROM clip_review WHERE state='pending'").fetchone()[0]
+
+    def review(self, ids: list[str], action: str) -> dict:
+        """確認する。ok＝そのまま使う、negative＝フレーズではない動き（負例）にする、delete＝消す。"""
+        if action not in ("ok", "negative", "delete"):
+            raise ValueError("操作が正しくありません")
+        ids = [i for i in dict.fromkeys(ids) if i in self.pending_ids()]
+        for cid in ids:
+            if action == "delete":
+                self.delete_clip(cid)
+                continue
+            with self._lock:
+                self.db.execute("BEGIN IMMEDIATE")
+                try:
+                    if action == "negative":
+                        self.db.execute("UPDATE clips SET kind='negative', phrase_id=NULL, negative_label='自動収集の誤検知' WHERE id=?", (cid,))
+                    self.db.execute("DELETE FROM clip_review WHERE clip_id=?", (cid,))
+                    self.db.execute("COMMIT")
+                except BaseException:
+                    self.db.execute("ROLLBACK")
+                    raise
+        return {"done": len(ids), "pending": self.pending_count()}
 
     def add_prediction(self, **v) -> str:
         pid = uuid.uuid4().hex
@@ -245,21 +279,27 @@ class Store:
         return [{"date": r["date"], "n": r["n"], "top1": r["top1"] or 0, "top3": r["top3"] or 0, "rejected": r["rejected"] or 0}
                 for r in rows]
 
-    def list_clips(self, *, date: str | None = None, kind: str | None = None, limit: int = 100, offset: int = 0) -> dict:
+    def list_clips(self, *, date: str | None = None, kind: str | None = None, limit: int = 100, offset: int = 0,
+                   pending: bool = False) -> dict:
         """クリップの一覧（新しい順）。ファイルの場所は返さない。"""
         where, args = [], []
         if date:
             where.append("c.date=?"); args.append(date)
         if kind in ("phrase", "negative"):
             where.append("c.kind=?"); args.append(kind)
+        if pending:
+            where.append("c.id IN (SELECT clip_id FROM clip_review WHERE state='pending')")
         cond = (" WHERE " + " AND ".join(where)) if where else ""
         total = self.db.execute(f"SELECT COUNT(*) FROM clips c{cond}", args).fetchone()[0]
         rows = self.db.execute(
             "SELECT c.id, c.kind, c.source, c.date, c.created_at, c.duration_ms, c.detected_ratio, c.stop_reason, "
-            "COALESCE(p.text, c.negative_label, '') AS label FROM clips c LEFT JOIN phrases p ON p.id=c.phrase_id"
+            "COALESCE(p.text, c.negative_label, '') AS label, "
+            "EXISTS(SELECT 1 FROM clip_review r WHERE r.clip_id=c.id AND r.state='pending') AS pending "
+            "FROM clips c LEFT JOIN phrases p ON p.id=c.phrase_id"
             f"{cond} ORDER BY c.created_at DESC LIMIT ? OFFSET ?", [*args, max(1, min(limit, 500)), max(0, offset)]).fetchall()
         dates = [r[0] for r in self.db.execute("SELECT DISTINCT date FROM clips ORDER BY date DESC")]
-        return {"clips": [dict(r) for r in rows], "total": total, "dates": dates}
+        return {"clips": [{**dict(r), "pending": bool(r["pending"])} for r in rows], "total": total, "dates": dates,
+                "pending_total": self.pending_count()}
 
     def clip_video_path(self, clip_id: str) -> Path:
         if not re.fullmatch(r"[0-9a-f]{32}", clip_id):

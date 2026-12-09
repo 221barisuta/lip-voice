@@ -20,6 +20,8 @@ export interface Stats {
   total: number;
   per_phrase: Record<string, number>;
   negatives: Record<string, number>;
+  /** 確認待ち（未確認）の本数 */
+  pending_review: number;
 }
 
 export type StopReason = "still" | "max" | "no_motion";

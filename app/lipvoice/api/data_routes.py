@@ -10,6 +10,11 @@ from ..settings import SettingsHolder
 from ..storage.store import Store
 
 
+class ReviewBody(BaseModel):
+    ids: list[str]
+    action: str                      # ok | negative | delete
+
+
 class CalibrateStart(BaseModel):
     phase: str
     seconds: float | None = None
@@ -24,8 +29,20 @@ DEFAULT_SECONDS = {"still": 5.0, "speech": 10.0}
 
 def register(app: FastAPI, engine: Engine, store: Store, collect: CollectSession, holder: SettingsHolder) -> None:
     @app.get("/api/clips")
-    def clips(date: str | None = None, kind: str | None = None, limit: int = 100, offset: int = 0):
-        return store.list_clips(date=date, kind=kind, limit=limit, offset=offset)
+    def clips(date: str | None = None, kind: str | None = None, limit: int = 100, offset: int = 0, pending: bool = False):
+        return store.list_clips(date=date, kind=kind, limit=limit, offset=offset, pending=pending)
+
+    @app.post("/api/review")
+    def review(body: ReviewBody):
+        """未確認のクリップの確認。ok＝使う、negative＝フレーズではない動きにする、delete＝消す。"""
+        if len(body.ids) > 500:
+            raise ValueError("一度に確認できるのは 500 本までです")
+        out = store.review(body.ids, body.action)
+        if body.action == "delete":
+            for cid in body.ids:
+                collect.forget(cid)
+        collect.refresh_stats()
+        return out
 
     @app.get("/api/clips/{clip_id}/video")
     def clip_video(clip_id: str):

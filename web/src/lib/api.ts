@@ -63,6 +63,7 @@ export const api = {
   phrases: () => json<{ phrases: { id: string; text: string }[] }>("/api/phrases"),
   clips: (query: string) => json<ClipsPayload>(`/api/clips?${query}`),
   clipVideo: async (id: string): Promise<Blob> => (await raw(`/api/clips/${id}/video`)).blob(),
+  review: (ids: string[], action: "ok" | "negative" | "delete") => post<{ done: number; pending: number }>("/api/review", { ids, action }),
   deleteClip: (id: string) => post(`/api/clips/${id}/delete`),
   calibration: () => json<CalibrationState>("/api/calibrate"),
   calibrateStart: (phase: "still" | "speech") => post("/api/calibrate/start", { phase }),
