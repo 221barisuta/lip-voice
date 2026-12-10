@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { BigButton } from "../components/BigButton";
 import { Calibrate } from "../components/Calibrate";
+import { AutoStartPanel } from "../components/AutoStartPanel";
 import { CameraView } from "../components/CameraView";
 import { CollectSettings } from "../components/CollectSettings";
 import { CollectStats } from "../components/CollectStats";
@@ -75,6 +76,7 @@ export function Collect() {
           </label>
         </p>
       )}
+      <AutoStartPanel live={snap.live} c={c} onError={setError} />
       <CameraView live={snap.live} mouth={mouth} frame={frame} recording={recording} fullPreview={fullPreview} onFullPreview={setFullPreview} />
 
       {c.phase === "idle" && (

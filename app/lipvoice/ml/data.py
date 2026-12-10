@@ -24,8 +24,11 @@ def select_rows(store: Store, sources: tuple[str, ...] = ("collect",), min_detec
     existing = {p["id"] for p in store.phrases()}
     good_use = {r[0] for r in store.db.execute(
         "SELECT clip_id FROM predictions WHERE clip_id IS NOT NULL AND correct_top1=1 AND COALESCE(rejected,0)=0")}
+    pending = store.pending_ids()                      # 未確認（自動で保存したもの）は、確認されるまで、学習・評価に使わない
     out = []
     for r in store.clip_rows():
+        if r["id"] in pending:
+            continue
         src = r["source"]
         if not (src in sources or (src == "use" and "use_top1" in sources and r["id"] in good_use)):
             continue

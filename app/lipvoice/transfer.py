@@ -28,6 +28,7 @@ VERSION_RE = re.compile(r"^\d{8}-\d{6}x*$")
 PATH_RES = [re.compile(p) for p in (
     r"^lipvoice\.db$", r"^config\.json$",
     r"^clips/[0-9A-Za-z_-]{1,20}/[0-9a-f]{32}\.(npz|webm)$",
+    r"^voices/[A-Za-z0-9_-]{1,40}\.wav$",
     r"^models/active\.json$", r"^models/\d{8}-\d{6}x*/(meta\.json|stats\.npz|dtw\.npz|cnn\.npz)$",
     r"^models/reports/[0-9A-Za-z_.-]{1,60}\.json$",
 )]
@@ -59,7 +60,7 @@ def _copy(src: Path, root: Path, rel: str, files: dict) -> None:
     files[rel] = {"sha256": _sha(dest), "size": dest.stat().st_size}
 
 
-def export(p: Paths, settings, out_dir: Path, *, with_video: bool = False, models: bool = True, db: bool = True,
+def export(p: Paths, settings, out_dir: Path, *, with_video: bool = False, with_voices: bool = False, models: bool = True, db: bool = True,
            force: bool = False) -> Path:
     if db and settings.date_override and not force:
         raise TransferError(f"試験用の撮影日の上書き（{settings.date_override}）が設定されています。"
@@ -83,7 +84,15 @@ def export(p: Paths, settings, out_dir: Path, *, with_video: bool = False, model
             dst.execute("PRAGMA journal_mode=DELETE")
             rows = dst.execute("SELECT id, landmarks_path, video_path FROM clips").fetchall()
             counts["phrases"] = dst.execute("SELECT COUNT(*) FROM phrases").fetchone()[0]
+            voice_ids = [r[0] for r in dst.execute("SELECT phrase_id FROM voices")]
+            if not with_voices:                       # 本人の声のデータは、既定では含めない（記録も消して、ファイルとそろえる）
+                dst.execute("DELETE FROM voices")
+                dst.commit()
+                voice_ids = []
             dst.close(); src.close()
+            for vid in voice_ids:
+                if (p.voices / f"{vid}.wav").is_file():
+                    _copy(p.voices / f"{vid}.wav", part, f"voices/{vid}.wav", files)
             for cid, lm, vd in rows:
                 if not (p.clips / lm).exists():
                     raise TransferError(f"クリップのファイルが欠けています（{cid}）。lipvoice check を実行してください")
@@ -102,7 +111,7 @@ def export(p: Paths, settings, out_dir: Path, *, with_video: bool = False, model
         (part / "config.json").write_text(json.dumps(cfg, ensure_ascii=False, indent=2), encoding="utf-8")
         files["config.json"] = {"sha256": _sha(part / "config.json"), "size": (part / "config.json").stat().st_size}
         manifest = {"format": FORMAT, "schema_version": SCHEMA_VERSION, "app_version": __version__, "profile": p.profile,
-                    "exported_at": datetime.now().astimezone().isoformat(timespec="seconds"), "with_video": with_video,
+                    "exported_at": datetime.now().astimezone().isoformat(timespec="seconds"), "with_video": with_video, "with_voices": with_voices,
                     "has_db": db, "counts": counts, "files": files}
         (part / "manifest.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
         os.rename(part, final)
@@ -169,7 +178,7 @@ def import_profile(src: Path, home: Path, profile: str | None = None) -> Paths:
     shutil.rmtree(stage, ignore_errors=True)
     try:
         shutil.copytree(src, stage, ignore=shutil.ignore_patterns("manifest.json", "config.json"))
-        for sub in ("tmp", "orphans", "logs", "models", "clips"):
+        for sub in ("tmp", "orphans", "logs", "models", "clips", "voices"):
             (stage / sub).mkdir(exist_ok=True)
         cfg = json.loads((src / "config.json").read_text(encoding="utf-8"))
         save(stage / "config.json", sanitize({k: v for k, v in cfg.items() if k not in DROP_SETTINGS}))

@@ -138,7 +138,7 @@ def cmd_export(args) -> int:
         return 1
 
     def go():
-        out = transfer.export(p, SettingsHolder(p.config).get(), Path(args.out), with_video=args.with_video,
+        out = transfer.export(p, SettingsHolder(p.config).get(), Path(args.out), with_video=args.with_video, with_voices=args.with_voices,
                               models=not args.no_models, db=not args.models_only, force=args.force)
         print(f"書き出しました: {out}")
         return 0
@@ -212,6 +212,8 @@ def cmd_run(args) -> int:
     from .ml.auto_train import AutoTrainer
     from .ml.model_store import cleanup_tmp
     cleanup_tmp(p.models)                              # 学習の途中で止まった一時フォルダを消す
+    from .storage.voices import VoiceStore
+    VoiceStore(store).prune()                          # 消されたフレーズの声の残りを消す
     speak = SpeakSession(store, holder.get, p.models)
     engine = Engine(p.model_file, holder.get, collect, speak=speak)
     # 固定のトークンは開発用（--dev）の時だけ。通常は起動のたびに作る
@@ -292,6 +294,7 @@ def main() -> None:
     ex = sub.add_parser("export", help="データを 1 つのフォルダにまとめて書き出す（USB での持ち出し用）")
     ex.add_argument("out", help="書き出し先のフォルダ（この中に lipvoice-export-... ができる）")
     ex.add_argument("--with-video", action="store_true", help="口元の動画も含める（既定は特徴点だけ）")
+    ex.add_argument("--with-voices", action="store_true", help="フレーズごとの声（WAV）も含める（本人の声のデータ。既定は含めない）")
     ex.add_argument("--no-models", action="store_true")
     ex.add_argument("--models-only", action="store_true", help="モデルだけを書き出す（Mac → 患者さんの PC）")
     ex.add_argument("--force", action="store_true", help="試験用の撮影日の上書きが設定されていても書き出す")

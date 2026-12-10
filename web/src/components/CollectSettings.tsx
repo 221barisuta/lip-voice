@@ -44,6 +44,23 @@ export function CollectSettings({ liveRange, disabled }: Props) {
         口を閉じて（楽にして）静止した時の値より少し大きい値にします。
       </p>
       <fieldset style={{ marginTop: 8 }}>
+        <legend>自動開始（患者さんが、自分で収集するとき）</legend>
+        <label style={{ display: "block" }}>
+          <input type="checkbox" checked={s.auto_start_enabled} onChange={(e) => put({ auto_start_enabled: e.target.checked })} />{" "}
+          収集画面に「自動で録る」ボタンを出す（押した時だけ作動。口を動かすと録画が始まり、未確認として保存されます）
+        </label>
+        <label style={{ display: "block", marginTop: 4 }}>
+          次の録画を受け付けるまでの間隔: <input type="number" min={1} max={10} step={0.5} value={s.auto_start_cooldown_sec}
+            onChange={(e) => put({ auto_start_cooldown_sec: Number(e.target.value) })} style={{ width: 60 }} /> 秒
+        </label>
+        <label style={{ display: "block", marginTop: 4 }}>
+          1 回の作動で撮る上限: <input type="number" min={1} max={200} value={s.auto_start_max_clips}
+            onChange={(e) => put({ auto_start_max_clips: Number(e.target.value) })} style={{ width: 60 }} /> 本　／　保存がない時間の上限:{" "}
+          <input type="number" min={1} max={30} value={s.auto_start_idle_minutes}
+            onChange={(e) => put({ auto_start_idle_minutes: Number(e.target.value) })} style={{ width: 60 }} /> 分
+        </label>
+      </fieldset>
+      <fieldset style={{ marginTop: 8 }}>
         <legend>自動学習（患者さんの PC では DTW のみ。別プロセス・低い優先度で動く）</legend>
         <label style={{ display: "block" }}>
           学習する時機:{" "}

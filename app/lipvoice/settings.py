@@ -18,6 +18,10 @@ LIMITS: dict[str, tuple[float, float]] = {
     "face_presence_confidence": (0.1, 0.9),
     "tracking_confidence": (0.1, 0.9),
     "day_start_hour": (0.0, 6.0),           # この時刻までは前日の撮影日として扱う（夜更かしの収集を前日にまとめる）
+    "auto_start_factor": (1.0, 4.0),        # 自動開始の動きの閾値 = threshold × この倍率
+    "auto_start_cooldown_sec": (1.0, 10.0), # 保存のあと、次の自動開始を受け付けるまで（言い直し・次のフレーズの表示を待つ）
+    "auto_start_idle_minutes": (1.0, 30.0), # この時間、保存がなければ、自動開始を止める
+    "max_voice_mb": (0.1, 50.0),            # 声のファイル（WAV）1 つの大きさの上限
     "auto_activate_min_top3": (0.0, 1.0),   # 自動学習の新しいモデルを、自動で使い始める最低の上位 3 正解率
 }
 AUTO_TRAIN_MODES = ("off", "nightly", "after_session", "on_start")
@@ -59,6 +63,13 @@ class Settings:
     train_sources: str = "collect"       # collect | collect_use_top1（実使用のうち 1 位が合っていたもの）| collect_use_all
     auto_activate_min_top3: float = 0.7
     day_start_hour: float = 0.0
+    max_voice_mb: float = 5.0
+    # 自動開始（口の動きで録画が始まる。収集用）。enabled は「画面にボタンを出すか」だけ。実際に作動させるのは、画面のボタンを押した時だけ
+    auto_start_enabled: bool = False
+    auto_start_factor: float = 1.5
+    auto_start_cooldown_sec: float = 3.0
+    auto_start_idle_minutes: float = 5.0
+    auto_start_max_clips: int = 30
     # 制限（0 は無制限）。既定は緩く、必要になったら絞る
     max_phrases: int = 1000
     max_phrase_chars: int = 200
@@ -89,7 +100,7 @@ def sanitize(raw: dict) -> Settings:
         elif isinstance(default, list) and isinstance(v, list):
             items = [str(x).strip() for x in v if str(x).strip()]
             out[f.name] = items[:200] or default
-    for k in ("max_phrases", "max_phrase_chars", "max_clips_per_day", "camera_width", "camera_height", "camera_fps", "idle_fps"):
+    for k in ("max_phrases", "max_phrase_chars", "max_clips_per_day", "auto_start_max_clips", "camera_width", "camera_height", "camera_fps", "idle_fps"):
         out[k] = max(0, int(out[k]))
     if out["auto_train"] not in AUTO_TRAIN_MODES:
         out["auto_train"] = base.auto_train

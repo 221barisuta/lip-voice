@@ -56,3 +56,11 @@ release/
 release-cache/
 app/build/
 *.egg-info/
+
+# 本人の声（個人データ）
+*.wav
+*.mp3
+*.m4a
+*.ogg
+*.flac
+voices/

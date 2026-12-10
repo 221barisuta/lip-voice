@@ -12,6 +12,7 @@ import cv2
 from .capture import open_source
 from .calibrate import Calibration
 from .collect import CollectSession, StateError
+from .recording.autostart import AutoStart
 from .recording.controller import RecordingController
 from .vision.crop import MouthCropper
 from .vision.geometry import Landmarks, mouth_geometry, mouth_opening, mouth_width_ratio
@@ -34,6 +35,9 @@ class LiveState:
     tilt_deg: float | None = None     # 顔の正面からの傾き（約 45° を超えると検出が不安定になる）
     roll_deg: float | None = None
     remaining_sec: float | None = None
+    auto_armed: bool = False          # 自動開始（口の動きで録画が始まる）が作動中
+    auto_message: str = ""            # 解除された理由など
+    auto_saved: int = 0               # 作動してから、自動で保存した本数
     seq: int = 0                      # フレームが進むたびに増える
     mouth_jpeg: bytes | None = None
     frame_jpeg: bytes | None = None
@@ -57,6 +61,9 @@ class Engine:
         self._start_flag = False
         self._pending_cfg: StillnessConfig | None = None
         self.calibration = Calibration()
+        self.autostart = AutoStart(settings_fn)
+        self._auto_active = False                    # いまの録画は、自動開始で始まったもの
+        self._guard = 1.0                            # 負荷のガード: 待機中の検出の頻度に掛ける倍率（重い時に下げる）
 
     # ---- 外からの操作 ----
     def start(self) -> None:
@@ -105,6 +112,39 @@ class Engine:
         self._start_flag = True
         return target
 
+    def _begin_auto(self, pre, w: int, h: int, names: list[str]) -> None:
+        """動きの始まりを見つけたので、直前のフレームを先頭に足して、録画を始める。ほかの操作の途中なら、何もしない。"""
+        if self._speak is not None and self._speak.phase != "idle":
+            return
+        try:
+            self._collect.begin(auto=True)
+        except StateError:
+            return
+        self._active, self._auto_active = self._collect, True
+        s = self._settings()
+        self._pending_cfg = StillnessConfig(s.threshold, s.still_sec, s.max_sec)
+        ctl = RecordingController(self._pending_cfg, w, h, names, t0=pre[0].t)
+        for f in pre:
+            ctl.add(f.t, f.det, f.indicators, f.opening, f.crop)
+        self._controller = ctl
+
+    def _update_guard(self, ema_proc: float, now: float, state: dict) -> None:
+        """処理が重い時は、待機中の検出の頻度を下げて、視線入力ソフトの邪魔にならないようにする。それでも重ければ、自動開始を止める。"""
+        if ema_proc > 80:
+            state["slow_since"] = state.get("slow_since") or now
+            if now - state["slow_since"] > 5:
+                self._guard = max(0.4, self._guard * 0.7)
+                state["slow_since"] = now
+            if self._guard <= 0.4 and ema_proc > 120 and now - state.get("slow_since0", now) > 10:
+                self.autostart.disarm("処理が重いため、自動開始を止めました（視線入力を優先します）")
+            state.setdefault("slow_since0", now)
+        else:
+            state["slow_since"] = state["slow_since0"] = None
+            if ema_proc < 40 and self._guard < 1.0 and now - state.get("ok_since", now) > 30:
+                self._guard = min(1.0, self._guard / 0.7)
+                state["ok_since"] = now
+            state.setdefault("ok_since", now)
+
     def cancel(self) -> None:
         """録画の途中でやめる（保存しない）。"""
         self._abort_recording()
@@ -133,6 +173,7 @@ class Engine:
         live = StillnessDetector(live_cfg)
         fails, ema_dt, ema_proc, last_t, last_done = 0, 0.033, 0.0, None, 0.0
         n = 0
+        guard_state: dict = {}
         while not self._stop.is_set():
             s = self._settings()
             live_cfg.still_sec = s.still_sec
@@ -159,7 +200,7 @@ class Engine:
                 continue
             fails = 0
             recording = self._controller is not None or self._start_flag
-            if not recording and s.idle_fps and last_done and frame.t - last_done < 1.0 / s.idle_fps:
+            if not recording and s.idle_fps and last_done and frame.t - last_done < 1.0 / (s.idle_fps * self._guard):
                 continue                             # 待機中は検出を間引いて、PC の負荷を下げる
             last_done = frame.t
             t_start = time.perf_counter()
@@ -177,6 +218,10 @@ class Engine:
             crop = cropper.crop(image)
             live.push(frame.t, indicators)
             self.calibration.feed(frame.t, live.range if det is not None else None)
+            if self._controller is None and not self._start_flag and self.autostart.armed:
+                pre = self.autostart.observe(frame.t, det, indicators, opening, crop)
+                if pre:
+                    self._begin_auto(pre, w, h, list(detector.blend_names))
 
             if self._start_flag:                     # API からの録画開始の要求
                 self._start_flag = False
@@ -189,9 +234,17 @@ class Engine:
                 if reason:
                     self._controller = None
                     clip = ctl.finish(reason)
-                    self._active.finish(clip)
+                    result = self._active.finish(clip)
+                    if self._auto_active:
+                        self._auto_active = False
+                        self.autostart.on_finished(result or "discarded")
                     remaining = None
             self._collect.tick()
+            self.autostart.check(
+                collect_phase=self._collect.phase, speak_idle=self._speak is None or self._speak.phase == "idle",
+                calibrating=self.calibration.snapshot()["running"], camera_ok=True, face=det is not None,
+                recording=self._controller is not None)
+            self._update_guard(ema_proc, time.monotonic(), guard_state)
 
             dt = (frame.t - last_t) if last_t is not None else 0.033
             last_t = frame.t
@@ -210,6 +263,7 @@ class Engine:
                 lv.tilt_deg, lv.roll_deg = (det.tilt_deg, det.roll_deg) if det is not None else (None, None)
                 lv.fps, lv.proc_ms = round(1 / ema_dt, 1) if ema_dt > 0 else 0.0, round(ema_proc, 1)
                 lv.live_range = round(live.range, 4)
+                lv.auto_armed, lv.auto_message, lv.auto_saved = self.autostart.armed, self.autostart.message, self.autostart.saved
                 lv.seq += 1
                 lv.mouth_jpeg = mouth_jpeg or lv.mouth_jpeg
                 if frame_jpeg:
@@ -225,4 +279,5 @@ class Engine:
         """録画の途中でカメラが止まった時などに、必ず「録画中」から戻す。"""
         self._controller = None
         self._start_flag = False
+        self._auto_active = False
         self._active.cancel_recording()

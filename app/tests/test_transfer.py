@@ -185,3 +185,26 @@ def test_export_with_missing_clip_file_is_refused_and_cleaned(src, tmp_path):
     with pytest.raises(transfer.TransferError, match="欠けて"):
         transfer.export(p, Settings(), out)
     assert not list(out.iterdir())
+
+
+def test_voices_are_excluded_by_default_and_included_on_request(src, tmp_path):
+    from lipvoice.storage.voices import VoiceStore
+    from .test_voices import make_wav
+    p, st = src
+    VoiceStore(st).save("p01", make_wav())
+    plain = do_export(p, tmp_path)
+    assert not list(plain.rglob("*.wav"))
+    t = transfer.import_profile(plain, tmp_path / "d1", "np")
+    st2 = Store(t, lambda: Settings())
+    try:
+        assert st2.db.execute("SELECT COUNT(*) FROM voices").fetchone()[0] == 0        # 記録も、ファイルとそろえて消える
+    finally:
+        st2.close()
+    with_v = do_export(p, tmp_path, with_voices=True)
+    assert (with_v / "voices" / "p01.wav").is_file()
+    t2 = transfer.import_profile(with_v, tmp_path / "d2", "yes")
+    st3 = Store(t2, lambda: Settings())
+    try:
+        assert VoiceStore(st3).info()["p01"]["duration_ms"] == 500 and (t2.voices / "p01.wav").is_file()
+    finally:
+        st3.close()

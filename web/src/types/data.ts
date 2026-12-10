@@ -10,12 +10,15 @@ export interface ClipRow {
   detected_ratio: number;
   stop_reason: StopReason;
   label: string;
+  /** 自動で保存して、まだ確認していない（確認されるまで、学習・評価に使わない） */
+  pending: boolean;
 }
 
 export interface ClipsPayload {
   clips: ClipRow[];
   total: number;
   dates: string[];
+  pending_total: number;
 }
 
 export interface CalibrationResult {
